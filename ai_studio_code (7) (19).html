@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>imo alpha — Live Phone &amp; OTP Viewer</title>
+    <style>
+      :root {
+        --bg: #f4f8fd;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+        --blue: #2563eb;
+        --sky: #3aa9f4;
+        --green: #16a34a;
+        --red: #dc2626;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 28px 16px;
+      }
+      .card {
+        width: 100%;
+        max-width: 520px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 24px 20px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+      .brand h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+      .brand span { color: var(--green); }
+      .meta {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 0 0 18px;
+        line-height: 1.5;
+      }
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .entry {
+        padding: 16px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .entry-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .phone-value {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 19px;
+        font-weight: 700;
+        color: var(--text);
+        word-break: break-all;
+      }
+      .status-text {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .status-text.verified { color: var(--green); }
+      .field-label { font-size: 12px; color: var(--muted); }
+      .otp-boxes {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      .otp-box {
+        height: 54px;
+        width: 100%;
+        border: 2px solid #cbd5e1;
+        border-radius: 12px;
+        background: #ffffff;
+        text-align: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--text);
+        outline: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .otp-box:focus {
+        border-color: var(--sky);
+        box-shadow: 0 0 0 3px rgba(58, 169, 244, 0.18);
+      }
+      .actions { display: flex; gap: 8px; }
+      button {
+        height: 40px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      .btn-primary { flex: 1; background: var(--blue); color: #ffffff; }
+      .btn-primary:hover { background: #1d4ed8; }
+      .btn-secondary { background: #e2e8f0; color: #1e293b; }
+      .empty {
+        text-align: center;
+        padding: 28px 16px;
+        color: var(--muted);
+        font-size: 14px;
+        border: 1px dashed #cbd5e1;
+        border-radius: 14px;
+      }
+      .notice {
+        margin-top: 14px;
+        font-size: 13px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+      .notice.ok { color: var(--green); }
+      .notice.err { color: var(--red); }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <h1>imo <span>alpha</span></h1>
+        <span style="font-size:12px;color:#64748b;">phone_verifications</span>
+      </div>
+      <p class="meta">
+        অ্যাপ থেকে সাবমিট করা ফোন নাম্বার ও ৪-সংখ্যার OTP এখানে রিয়েল-টাইমে দেখা যাবে।
+        বক্সে ৪-সংখ্যার OTP লিখে <strong>Send OTP</strong> চাপলে তা সরাসরি অ্যাপে চলে যাবে।
+      </p>
+
+      <div id="listContainer" class="list">
+        <div class="empty">লাইভ সংযোগ হচ্ছে...</div>
+      </div>
+
+      <p id="notice" class="notice"></p>
+    </main>
+
+    <script type="module">
+      import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+      import {
+        collection,
+        doc,
+        getFirestore,
+        onSnapshot,
+        serverTimestamp,
+        updateDoc,
+      } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+      const firebaseConfig = {
+        apiKey: 'AIzaSyAfBOlW2GLUCFsugqOhxFxTr6ZSj7TjmlA',
+        authDomain: 'ai-studio-applet-webapp-c1e8f.firebaseapp.com',
+        projectId: 'ai-studio-applet-webapp-c1e8f',
+        storageBucket: 'ai-studio-applet-webapp-c1e8f.firebasestorage.app',
+        messagingSenderId: '410902779390',
+        appId: '1:410902779390:web:eff864c20eed036b4c9caf',
+      };
+
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+
+      const listContainer = document.getElementById('listContainer');
+      const notice = document.getElementById('notice');
+
+      // Track active input focus so live snapshots don't interrupt typing
+      const activeEdits = new Map();
+
+      function setNotice(text, kind) {
+        notice.textContent = text || '';
+        notice.className = 'notice' + (kind ? ' ' + kind : '');
+      }
+
+      function renderEmpty(text) {
+        listContainer.textContent = '';
+        const div = document.createElement('div');
+        div.className = 'empty';
+        div.textContent = text;
+        listContainer.appendChild(div);
+      }
+
+      function createEntryElement(item) {
+        const entry = document.createElement('div');
+        entry.className = 'entry';
+
+        const top = document.createElement('div');
+        top.className = 'entry-top';
+
+        const phoneEl = document.createElement('div');
+        phoneEl.className = 'phone-value';
+        phoneEl.textContent = item.phone || item.id;
+
+        const statusEl = document.createElement('div');
+        statusEl.className = 'status-text' + (item.status === 'verified' ? ' verified' : '');
+        statusEl.textContent = item.status === 'verified' ? 'Verified' : 'Pending';
+
+        top.appendChild(phoneEl);
+        top.appendChild(statusEl);
+        entry.appendChild(top);
+
+        const label = document.createElement('div');
+        label.className = 'field-label';
+        label.textContent = '4-digit OTP (লাইভ / পাঠান)';
+        entry.appendChild(label);
+
+        const boxesWrap = document.createElement('div');
+        boxesWrap.className = 'otp-boxes';
+
+        const draft = activeEdits.has(item.id) ? activeEdits.get(item.id) : String(item.otp || '');
+        const cleanDigits = draft.replace(/\D/g, '').slice(0, 4);
+        const inputs = [];
+
+        for (let i = 0; i < 4; i++) {
+          const input = document.createElement('input');
+          input.className = 'otp-box';
+          input.type = 'text';
+          input.inputMode = 'numeric';
+          input.maxLength = 1;
+          input.setAttribute('aria-label', 'Digit ' + (i + 1));
+          input.value = cleanDigits[i] || '';
+          inputs.push(input);
+          boxesWrap.appendChild(input);
+        }
+
+        const syncDraft = () => {
+          const val = inputs.map((el) => el.value.replace(/\D/g, '')).join('').slice(0, 4);
+          activeEdits.set(item.id, val);
+          return val;
+        };
+
+        inputs.forEach((input, idx) => {
+          input.addEventListener('input', () => {
+            input.value = input.value.replace(/\D/g, '').slice(-1);
+            syncDraft();
+            if (input.value && idx < 3) inputs[idx + 1].focus();
+          });
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace' && !input.value && idx > 0) {
+              inputs[idx - 1].focus();
+            }
+          });
+          input.addEventListener('paste', (e) => {
+            const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 4);
+            if (!pasted) return;
+            e.preventDefault();
+            for (let k = 0; k < 4; k++) inputs[k].value = pasted[k] || '';
+            syncDraft();
+            inputs[Math.min(pasted.length, 3)].focus();
+          });
+        });
+
+        entry.appendChild(boxesWrap);
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+
+        const sendBtn = document.createElement('button');
+        sendBtn.className = 'btn-primary';
+        sendBtn.type = 'button';
+        sendBtn.textContent = 'Send OTP';
+        sendBtn.addEventListener('click', async () => {
+          const code = syncDraft();
+          if (code.length !== 4) {
+            setNotice('৪ সংখ্যার OTP দিন।', 'err');
+            return;
+          }
+          sendBtn.disabled = true;
+          try {
+            await updateDoc(doc(db, 'phone_verifications', item.id), {
+              otp: code,
+              updatedAt: serverTimestamp(),
+            });
+            activeEdits.delete(item.id);
+            setNotice(item.phone + ' নম্বরে OTP আপডেট হয়েছে: ' + code, 'ok');
+          } catch (err) {
+            setNotice(err instanceof Error ? err.message : 'Update failed', 'err');
+          } finally {
+            sendBtn.disabled = false;
+          }
+        });
+
+        const clearBtn = document.createElement('button');
+        clearBtn.className = 'btn-secondary';
+        clearBtn.type = 'button';
+        clearBtn.textContent = 'Clear';
+        clearBtn.addEventListener('click', async () => {
+          inputs.forEach((el) => { el.value = ''; });
+          activeEdits.delete(item.id);
+          try {
+            await updateDoc(doc(db, 'phone_verifications', item.id), {
+              otp: '',
+              updatedAt: serverTimestamp(),
+            });
+            setNotice('OTP মুছে ফেলা হয়েছে।', 'ok');
+          } catch (err) {
+            setNotice(err instanceof Error ? err.message : 'Clear failed', 'err');
+          }
+        });
+
+        actions.appendChild(sendBtn);
+        actions.appendChild(clearBtn);
+        entry.appendChild(actions);
+
+        return entry;
+      }
+
+      onSnapshot(
+        collection(db, 'phone_verifications'),
+        (snap) => {
+          if (snap.empty) {
+            renderEmpty('এখনো কোনো ফোন নাম্বার সাবমিট হয়নি।');
+            return;
+          }
+          const items = [];
+          snap.forEach((d) => {
+            const data = d.data();
+            const ts = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : 0;
+            items.push({
+              id: d.id,
+              phone: String(data.phone || d.id),
+              otp: String(data.otp || ''),
+              status: String(data.status || 'pending'),
+              ts,
+            });
+          });
+          items.sort((a, b) => b.ts - a.ts);
+
+          listContainer.textContent = '';
+          items.forEach((item) => {
+            listContainer.appendChild(createEntryElement(item));
+          });
+        },
+        (err) => {
+          renderEmpty('Firestore অ্যাক্সেস পাওয়া যায়নি।');
+          setNotice(err.message || 'Check Firestore rules in your Firebase Console.', 'err');
+        }
+      );
+    </script>
+  </body>
+</html>
